@@ -21,7 +21,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 
 /**
- * RenderLayer attached to AvatarRenderer that renders 3D cat ears on the head
+ * RenderLayer attached to AvatarRenderer that renders 3D rounded cat ears on the head
  * and an articulated 3D cat tail on the body for players who have transformed into catgirls.
  */
 public class CatEarsTailLayer extends RenderLayer<AvatarRenderState, PlayerModel> {
@@ -74,10 +74,12 @@ public class CatEarsTailLayer extends RenderLayer<AvatarRenderState, PlayerModel
                 state.walkAnimationSpeed,
                 state.isCrouching,
                 data.frozen(),
-                data.headpatTicks()
+                data.sitting(),
+                data.headpatTicks(),
+                data.hugTicks()
         );
 
-        // 1. Render 3D Cat Ears attached to the player's head
+        // 1. Render 3D Rounded Cat Ears attached to the player's head
         poseStack.pushPose();
         this.getParentModel().head.translateAndRotate(poseStack);
         collector.submitModel(

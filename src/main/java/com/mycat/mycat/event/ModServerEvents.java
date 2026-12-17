@@ -11,6 +11,7 @@ import net.minecraft.world.InteractionResult;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -28,7 +29,7 @@ public final class ModServerEvents {
     public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             CatgirlData data = CatgirlManager.getData(player);
-            CatgirlManager.updateFreezeAttributes(player, data.catgirl() && data.frozen());
+            CatgirlManager.updateFreezeAttributes(player, data.isMovementLocked());
             ModNetwork.syncAllOnlineToPlayer(player);
             ModNetwork.syncPlayerToTrackingAndSelf(player);
         }
@@ -43,7 +44,7 @@ public final class ModServerEvents {
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             CatgirlData data = CatgirlManager.getData(player);
-            CatgirlManager.updateFreezeAttributes(player, data.catgirl() && data.frozen());
+            CatgirlManager.updateFreezeAttributes(player, data.isMovementLocked());
             ModNetwork.syncPlayerToTrackingAndSelf(player);
         }
     }
@@ -71,7 +72,22 @@ public final class ModServerEvents {
     }
 
     /**
-     * Allows a master with an empty main hand to right-click their catgirl to headpat them directly!
+     * If a catgirl kills their own master, immediately break the master-catgirl bond!
+     */
+    @SubscribeEvent
+    public static void onLivingDeath(LivingDeathEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer victim)) {
+            return;
+        }
+        if (event.getSource().getEntity() instanceof ServerPlayer killer) {
+            CatgirlManager.onMasterKilledByCatgirl(victim, killer);
+        }
+    }
+
+    /**
+     * Empty-hand interaction by master on their catgirl:
+     * - Right-click: Headpat (close range)
+     * - Shift + Right-click: Hug (close range)
      */
     @SubscribeEvent
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
@@ -86,7 +102,11 @@ public final class ModServerEvents {
         }
         CatgirlData catData = CatgirlManager.getData(cat);
         if (catData.catgirl() && catData.isMaster(master.getUUID())) {
-            CatgirlManager.performHeadpat(master, cat, true);
+            if (master.isShiftKeyDown()) {
+                CatgirlManager.performHug(master, cat);
+            } else {
+                CatgirlManager.performHeadpat(master, cat);
+            }
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);
         }

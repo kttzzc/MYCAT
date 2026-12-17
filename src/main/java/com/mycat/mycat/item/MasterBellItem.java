@@ -14,7 +14,7 @@ import net.minecraft.world.level.Level;
 /**
  * Master Bell:
  * - Right-click in air: open the Master Control GUI.
- * - Right-click on your catgirl: headpat with animation!
+ * - Right-click on your catgirl: headpat (requires close proximity).
  * - Shift + Right-click on your catgirl: toggle movement lock (freeze/unfreeze).
  */
 public class MasterBellItem extends Item {
@@ -39,7 +39,7 @@ public class MasterBellItem extends Item {
             if (master.isShiftKeyDown()) {
                 CatgirlManager.toggleFreeze(master, cat);
             } else {
-                CatgirlManager.performHeadpat(master, cat, true);
+                CatgirlManager.performHeadpat(master, cat);
             }
         }
         return InteractionResult.SUCCESS;

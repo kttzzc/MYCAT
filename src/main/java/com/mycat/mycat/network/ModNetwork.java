@@ -18,7 +18,7 @@ public final class ModNetwork {
 
     @SubscribeEvent
     public static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("1");
+        PayloadRegistrar registrar = event.registrar("2");
 
         registrar.playToClient(
                 CatgirlSyncPayload.TYPE,
@@ -30,6 +30,12 @@ public final class ModNetwork {
                 HeadpatEffectPayload.TYPE,
                 HeadpatEffectPayload.STREAM_CODEC,
                 ModNetwork::handleHeadpatEffect
+        );
+
+        registrar.playToClient(
+                HugEffectPayload.TYPE,
+                HugEffectPayload.STREAM_CODEC,
+                ModNetwork::handleHugEffect
         );
 
         registrar.playToServer(
@@ -45,6 +51,10 @@ public final class ModNetwork {
 
     private static void handleHeadpatEffect(HeadpatEffectPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> ClientPacketHandlers.handleHeadpatEffect(payload));
+    }
+
+    private static void handleHugEffect(HugEffectPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> ClientPacketHandlers.handleHugEffect(payload));
     }
 
     private static void handleMasterAction(MasterActionPayload payload, IPayloadContext context) {
@@ -64,8 +74,10 @@ public final class ModNetwork {
                 case MasterActionPayload.ACTION_TOGGLE_FREEZE -> CatgirlManager.toggleFreeze(master, cat);
                 case MasterActionPayload.ACTION_SUMMON_CAT -> CatgirlManager.summonCatToMaster(master, cat);
                 case MasterActionPayload.ACTION_TP_TO_CAT -> CatgirlManager.teleportMasterToCat(master, cat);
-                case MasterActionPayload.ACTION_HEADPAT -> CatgirlManager.performHeadpat(master, cat, false);
+                case MasterActionPayload.ACTION_HEADPAT -> CatgirlManager.performHeadpat(master, cat);
                 case MasterActionPayload.ACTION_UNBIND -> CatgirlManager.unbind(master, cat);
+                case MasterActionPayload.ACTION_HUG -> CatgirlManager.performHug(master, cat);
+                case MasterActionPayload.ACTION_TOGGLE_SIT -> CatgirlManager.toggleSit(master, cat);
                 default -> {}
             }
         });
@@ -95,6 +107,13 @@ public final class ModNetwork {
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(
                 cat,
                 new HeadpatEffectPayload(cat.getUUID(), master.getUUID())
+        );
+    }
+
+    public static void broadcastHugEffect(ServerPlayer cat, ServerPlayer master) {
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(
+                cat,
+                new HugEffectPayload(cat.getUUID(), master.getUUID())
         );
     }
 }

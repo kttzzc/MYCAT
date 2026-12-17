@@ -18,7 +18,8 @@ import java.util.UUID;
 
 /**
  * Master Control Screen: opened via the Master Bell or keybind (default 'K').
- * Lists all online catgirls owned by the local player and lets the master freeze, summon, teleport, headpat, or release them.
+ * Lists all online catgirls owned by the local player and lets the master:
+ * freeze/unfreeze, sit/stand, summon, teleport, close-range headpat, close-range hug, or release.
  */
 public class MasterControlScreen extends Screen {
     private final List<Player> ownedCatgirls = new ArrayList<>();
@@ -63,7 +64,7 @@ public class MasterControlScreen extends Screen {
         this.clearWidgets();
 
         int centerX = this.width / 2;
-        int topY = Math.max(40, this.height / 2 - 80);
+        int topY = Math.max(32, this.height / 2 - 92);
 
         if (ownedCatgirls.isEmpty()) {
             this.addRenderableWidget(Button.builder(
@@ -73,7 +74,6 @@ public class MasterControlScreen extends Screen {
             return;
         }
 
-        // Selector row if multiple catgirls
         Player selected = ownedCatgirls.get(selectedIndex);
         CatgirlData data = selected.getData(ModAttachments.CATGIRL_DATA);
 
@@ -83,7 +83,7 @@ public class MasterControlScreen extends Screen {
                     selectedIndex = (selectedIndex - 1 + ownedCatgirls.size()) % ownedCatgirls.size();
                     rebuildWidgets();
                 }
-        ).bounds(centerX - 110, topY + 18, 20, 20).build());
+        ).bounds(centerX - 115, topY + 18, 20, 20).build());
 
         this.addRenderableWidget(Button.builder(
                 Component.literal(">"),
@@ -91,16 +91,17 @@ public class MasterControlScreen extends Screen {
                     selectedIndex = (selectedIndex + 1) % ownedCatgirls.size();
                     rebuildWidgets();
                 }
-        ).bounds(centerX + 90, topY + 18, 20, 20).build());
+        ).bounds(centerX + 95, topY + 18, 20, 20).build());
 
-        int btnWidth = 105;
+        int btnWidth = 108;
         int leftX = centerX - btnWidth - 5;
         int rightX = centerX + 5;
-        int row1Y = topY + 52;
-        int row2Y = topY + 78;
-        int row3Y = topY + 104;
+        int row1Y = topY + 50;
+        int row2Y = topY + 76;
+        int row3Y = topY + 102;
+        int row4Y = topY + 128;
 
-        // Freeze / Unfreeze
+        // Row 1: Freeze/Unfreeze & Sit/Stand
         Component freezeLabel = Component.translatable(
                 data.frozen() ? "screen.mycat.btn.unfreeze" : "screen.mycat.btn.freeze"
         );
@@ -109,47 +110,61 @@ public class MasterControlScreen extends Screen {
             this.onClose();
         }).bounds(leftX, row1Y, btnWidth, 20).build());
 
-        // Headpat (with animation)
+        Component sitLabel = Component.translatable(
+                data.sitting() ? "screen.mycat.btn.stand" : "screen.mycat.btn.sit"
+        );
+        this.addRenderableWidget(Button.builder(sitLabel, btn -> {
+            sendAction(selected.getUUID(), MasterActionPayload.ACTION_TOGGLE_SIT);
+            this.onClose();
+        }).bounds(rightX, row1Y, btnWidth, 20).build());
+
+        // Row 2: Headpat (close range) & Hug (close range)
         this.addRenderableWidget(Button.builder(
                 Component.translatable("screen.mycat.btn.headpat"),
                 btn -> {
                     sendAction(selected.getUUID(), MasterActionPayload.ACTION_HEADPAT);
                     this.onClose();
                 }
-        ).bounds(rightX, row1Y, btnWidth, 20).build());
+        ).bounds(leftX, row2Y, btnWidth, 20).build());
 
-        // Summon catgirl to master
+        this.addRenderableWidget(Button.builder(
+                Component.translatable("screen.mycat.btn.hug"),
+                btn -> {
+                    sendAction(selected.getUUID(), MasterActionPayload.ACTION_HUG);
+                    this.onClose();
+                }
+        ).bounds(rightX, row2Y, btnWidth, 20).build());
+
+        // Row 3: Summon & Teleport to Catgirl
         this.addRenderableWidget(Button.builder(
                 Component.translatable("screen.mycat.btn.summon"),
                 btn -> {
                     sendAction(selected.getUUID(), MasterActionPayload.ACTION_SUMMON_CAT);
                     this.onClose();
                 }
-        ).bounds(leftX, row2Y, btnWidth, 20).build());
+        ).bounds(leftX, row3Y, btnWidth, 20).build());
 
-        // Teleport master to catgirl
         this.addRenderableWidget(Button.builder(
                 Component.translatable("screen.mycat.btn.tp_to_cat"),
                 btn -> {
                     sendAction(selected.getUUID(), MasterActionPayload.ACTION_TP_TO_CAT);
                     this.onClose();
                 }
-        ).bounds(rightX, row2Y, btnWidth, 20).build());
+        ).bounds(rightX, row3Y, btnWidth, 20).build());
 
-        // Release / Unbind
+        // Row 4: Release & Close
         this.addRenderableWidget(Button.builder(
                 Component.translatable("screen.mycat.btn.unbind"),
                 btn -> {
                     sendAction(selected.getUUID(), MasterActionPayload.ACTION_UNBIND);
                     this.onClose();
                 }
-        ).bounds(leftX, row3Y, btnWidth, 20).build());
+        ).bounds(leftX, row4Y, btnWidth, 20).build());
 
-        // Close
         this.addRenderableWidget(Button.builder(
                 Component.translatable("screen.mycat.close"),
                 btn -> this.onClose()
-        ).bounds(rightX, row3Y, btnWidth, 20).build());
+        ).bounds(rightX, row4Y, btnWidth, 20).build());
     }
 
     private void sendAction(UUID targetUuid, int actionId) {
@@ -160,7 +175,7 @@ public class MasterControlScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
         int centerX = this.width / 2;
-        int topY = Math.max(40, this.height / 2 - 80);
+        int topY = Math.max(32, this.height / 2 - 92);
 
         graphics.drawCenteredString(this.font, this.title, centerX, topY - 4, 0xFFFFB6C1);
 
@@ -176,7 +191,8 @@ public class MasterControlScreen extends Screen {
             Player selected = ownedCatgirls.get(selectedIndex);
             CatgirlData data = selected.getData(ModAttachments.CATGIRL_DATA);
             Component statusTag = Component.translatable(
-                    data.frozen() ? "message.mycat.status_frozen" : "message.mycat.status_free"
+                    data.frozen() ? "message.mycat.status_frozen"
+                            : (data.sitting() ? "message.mycat.status_sitting" : "message.mycat.status_free")
             );
             Component label = Component.literal(selected.getScoreboardName() + " [")
                     .append(statusTag)

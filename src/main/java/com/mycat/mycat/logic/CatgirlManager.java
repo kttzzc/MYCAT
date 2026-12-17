@@ -11,7 +11,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Relative;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -24,18 +23,21 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Server-side manager for catgirl transformation, ownership, movement lock, teleportation, and headpat animations.
+ * Server-side manager for catgirl transformation, ownership, movement lock, sitting,
+ * teleportation, proximity-checked headpat & hug animations, and kill-master-to-unbind.
  */
 public final class CatgirlManager {
     public static final int HEADPAT_DURATION_TICKS = 36;
-    public static final double HEADPAT_MAX_DISTANCE = 6.0;
+    public static final int HUG_DURATION_TICKS = 50;
+    public static final double HEADPAT_MAX_DISTANCE = 3.5;
+    public static final double HUG_MAX_DISTANCE = 3.5;
 
     private static final Identifier FREEZE_SPEED_MODIFIER_ID =
             Identifier.fromNamespaceAndPath(MyCatMod.MODID, "freeze_speed");
     private static final Identifier FREEZE_JUMP_MODIFIER_ID =
             Identifier.fromNamespaceAndPath(MyCatMod.MODID, "freeze_jump");
 
-    private static final Map<UUID, Vec3> FREEZE_ANCHORS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Vec3> LOCK_ANCHORS = new ConcurrentHashMap<>();
 
     private CatgirlManager() {}
 
@@ -45,7 +47,7 @@ public final class CatgirlManager {
 
     public static void setDataAndSync(ServerPlayer player, CatgirlData data) {
         player.setData(ModAttachments.CATGIRL_DATA, data);
-        updateFreezeAttributes(player, data.catgirl() && data.frozen());
+        updateFreezeAttributes(player, data.isMovementLocked());
         ModNetwork.syncPlayerToTrackingAndSelf(player);
     }
 
@@ -89,7 +91,7 @@ public final class CatgirlManager {
             target.displayClientMessage(Component.translatable("message.mycat.cannot_cure_while_frozen"), false);
             return false;
         }
-        FREEZE_ANCHORS.remove(target.getUUID());
+        LOCK_ANCHORS.remove(target.getUUID());
         setDataAndSync(target, current.withCatgirl(false));
         target.level().playSound(
                 null,
@@ -121,8 +123,8 @@ public final class CatgirlManager {
             return false;
         }
 
-        FREEZE_ANCHORS.remove(cat.getUUID());
-        setDataAndSync(cat, data.withMaster(master.getUUID(), master.getScoreboardName()).withFrozen(false));
+        LOCK_ANCHORS.remove(cat.getUUID());
+        setDataAndSync(cat, data.withMaster(master.getUUID(), master.getScoreboardName()).withFrozen(false).withSitting(false));
 
         cat.level().playSound(null, cat.getX(), cat.getY(), cat.getZ(), SoundEvents.CAT_PURREOW, SoundSource.PLAYERS, 1.0F, 1.15F);
         cat.level().sendParticles(ParticleTypes.HEART, cat.getX(), cat.getY() + 1.5, cat.getZ(), 12, 0.4, 0.4, 0.4, 0.02);
@@ -146,8 +148,8 @@ public final class CatgirlManager {
             return false;
         }
 
-        FREEZE_ANCHORS.remove(cat.getUUID());
-        setDataAndSync(cat, data.withMaster(master.getUUID(), master.getScoreboardName()).withFrozen(false));
+        LOCK_ANCHORS.remove(cat.getUUID());
+        setDataAndSync(cat, data.withMaster(master.getUUID(), master.getScoreboardName()).withFrozen(false).withSitting(false));
 
         cat.level().playSound(null, cat.getX(), cat.getY(), cat.getZ(), SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.PLAYERS, 0.9F, 1.3F);
         cat.level().playSound(null, cat.getX(), cat.getY(), cat.getZ(), SoundEvents.CAT_HISS, SoundSource.PLAYERS, 0.8F, 1.15F);
@@ -167,12 +169,32 @@ public final class CatgirlManager {
             master.displayClientMessage(Component.translatable("message.mycat.not_your_catgirl", cat.getDisplayName()), false);
             return false;
         }
-        FREEZE_ANCHORS.remove(cat.getUUID());
+        LOCK_ANCHORS.remove(cat.getUUID());
         setDataAndSync(cat, data.withoutMaster());
 
         master.displayClientMessage(Component.translatable("message.mycat.unbound_master", cat.getDisplayName()), false);
         cat.displayClientMessage(Component.translatable("message.mycat.unbound_cat", master.getDisplayName()), false);
         return true;
+    }
+
+    /**
+     * When a catgirl kills their own master, immediately break the master-catgirl bond!
+     */
+    public static void onMasterKilledByCatgirl(ServerPlayer master, ServerPlayer cat) {
+        CatgirlData data = getData(cat);
+        if (!data.catgirl() || !data.isMaster(master.getUUID())) {
+            return;
+        }
+        LOCK_ANCHORS.remove(cat.getUUID());
+        setDataAndSync(cat, data.withoutMaster());
+
+        ServerLevel level = cat.level();
+        level.playSound(null, cat.getX(), cat.getY(), cat.getZ(), SoundEvents.ITEM_BREAK.value(), SoundSource.PLAYERS, 1.0F, 0.9F);
+        level.playSound(null, cat.getX(), cat.getY(), cat.getZ(), SoundEvents.CAT_HISS, SoundSource.PLAYERS, 1.0F, 1.1F);
+        level.sendParticles(ParticleTypes.CRIT, cat.getX(), cat.getY() + 1.2, cat.getZ(), 24, 0.5, 0.6, 0.5, 0.15);
+
+        cat.displayClientMessage(Component.translatable("message.mycat.killed_master_unbound", master.getDisplayName()), false);
+        master.displayClientMessage(Component.translatable("message.mycat.master_killed_by_cat", cat.getDisplayName()), false);
     }
 
     /**
@@ -193,12 +215,13 @@ public final class CatgirlManager {
             master.displayClientMessage(Component.translatable("message.mycat.not_your_catgirl", cat.getDisplayName()), false);
             return false;
         }
-        if (frozen) {
-            FREEZE_ANCHORS.put(cat.getUUID(), cat.position());
+        CatgirlData updated = data.withFrozen(frozen);
+        if (updated.isMovementLocked()) {
+            LOCK_ANCHORS.put(cat.getUUID(), cat.position());
         } else {
-            FREEZE_ANCHORS.remove(cat.getUUID());
+            LOCK_ANCHORS.remove(cat.getUUID());
         }
-        setDataAndSync(cat, data.withFrozen(frozen));
+        setDataAndSync(cat, updated);
 
         if (frozen) {
             master.displayClientMessage(Component.translatable("message.mycat.froze_cat", cat.getDisplayName()), false);
@@ -207,6 +230,69 @@ public final class CatgirlManager {
             master.displayClientMessage(Component.translatable("message.mycat.unfroze_cat", cat.getDisplayName()), false);
             cat.displayClientMessage(Component.translatable("message.mycat.unfrozen_by_master", master.getDisplayName()), false);
         }
+        return true;
+    }
+
+    /**
+     * Master commands a bound catgirl to sit or stand up (with PAL keyframe animation).
+     */
+    public static boolean toggleSit(ServerPlayer master, ServerPlayer cat) {
+        CatgirlData data = getData(cat);
+        if (!data.catgirl() || !data.isMaster(master.getUUID())) {
+            master.displayClientMessage(Component.translatable("message.mycat.not_your_catgirl", cat.getDisplayName()), false);
+            return false;
+        }
+        return setSittingByMaster(master, cat, !data.sitting());
+    }
+
+    public static boolean setSittingByMaster(ServerPlayer master, ServerPlayer cat, boolean sitting) {
+        CatgirlData data = getData(cat);
+        if (!data.catgirl() || !data.isMaster(master.getUUID())) {
+            master.displayClientMessage(Component.translatable("message.mycat.not_your_catgirl", cat.getDisplayName()), false);
+            return false;
+        }
+        CatgirlData updated = data.withSitting(sitting);
+        if (updated.isMovementLocked()) {
+            LOCK_ANCHORS.put(cat.getUUID(), cat.position());
+        } else {
+            LOCK_ANCHORS.remove(cat.getUUID());
+        }
+        setDataAndSync(cat, updated);
+
+        if (sitting) {
+            master.displayClientMessage(Component.translatable("message.mycat.sat_cat", cat.getDisplayName()), false);
+            cat.displayClientMessage(Component.translatable("message.mycat.sat_by_master", master.getDisplayName()), false);
+        } else {
+            master.displayClientMessage(Component.translatable("message.mycat.stood_cat", cat.getDisplayName()), false);
+            cat.displayClientMessage(Component.translatable("message.mycat.stood_by_master", master.getDisplayName()), false);
+        }
+        return true;
+    }
+
+    /**
+     * Catgirl sits or stands on their own (cannot stand if frozen by master).
+     */
+    public static boolean setSelfSitting(ServerPlayer cat, boolean sitting) {
+        CatgirlData data = getData(cat);
+        if (!data.catgirl()) {
+            cat.displayClientMessage(Component.translatable("message.mycat.not_catgirl_self"), false);
+            return false;
+        }
+        if (!sitting && data.frozen()) {
+            cat.displayClientMessage(Component.translatable("message.mycat.cannot_stand_while_frozen"), false);
+            return false;
+        }
+        CatgirlData updated = data.withSitting(sitting);
+        if (updated.isMovementLocked()) {
+            LOCK_ANCHORS.put(cat.getUUID(), cat.position());
+        } else {
+            LOCK_ANCHORS.remove(cat.getUUID());
+        }
+        setDataAndSync(cat, updated);
+        cat.displayClientMessage(
+                Component.translatable(sitting ? "message.mycat.self_sat" : "message.mycat.self_stood"),
+                true
+        );
         return true;
     }
 
@@ -226,8 +312,8 @@ public final class CatgirlManager {
         double destZ = master.getZ() + look.z * 1.4;
 
         cat.teleportTo(targetLevel, destX, destY, destZ, Set.of(), master.getYRot() + 180.0F, 0.0F, true);
-        if (data.frozen()) {
-            FREEZE_ANCHORS.put(cat.getUUID(), new Vec3(destX, destY, destZ));
+        if (data.isMovementLocked()) {
+            LOCK_ANCHORS.put(cat.getUUID(), new Vec3(destX, destY, destZ));
         }
 
         targetLevel.playSound(null, destX, destY, destZ, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.8F, 1.3F);
@@ -263,32 +349,52 @@ public final class CatgirlManager {
     }
 
     /**
-     * Master pats the catgirl's head, triggering ear/tail/arm animations, purr sound, and heart particles.
+     * Master pats the catgirl's head (ALWAYS requires being within close proximity!).
      */
-    public static boolean performHeadpat(ServerPlayer master, ServerPlayer cat, boolean checkDistance) {
+    public static boolean performHeadpat(ServerPlayer master, ServerPlayer cat) {
         CatgirlData catData = getData(cat);
         if (!catData.catgirl() || !catData.isMaster(master.getUUID())) {
             master.displayClientMessage(Component.translatable("message.mycat.not_your_catgirl", cat.getDisplayName()), false);
             return false;
         }
-        if (checkDistance) {
-            if (master.level() != cat.level() || master.distanceToSqr(cat) > HEADPAT_MAX_DISTANCE * HEADPAT_MAX_DISTANCE) {
-                master.displayClientMessage(Component.translatable("message.mycat.too_far_to_pat", cat.getDisplayName()), false);
-                return false;
-            }
+        if (master.level() != cat.level() || master.distanceToSqr(cat) > HEADPAT_MAX_DISTANCE * HEADPAT_MAX_DISTANCE) {
+            master.displayClientMessage(Component.translatable("message.mycat.too_far_to_pat", cat.getDisplayName()), false);
+            return false;
         }
 
-        // Start headpat animation timers on both catgirl and master
         setDataAndSync(cat, catData.withHeadpatTicks(HEADPAT_DURATION_TICKS));
-
         CatgirlData masterData = getData(master);
         setDataAndSync(master, masterData.withPattingTicks(HEADPAT_DURATION_TICKS));
 
-        master.swing(InteractionHand.MAIN_HAND, true);
         ModNetwork.broadcastHeadpatEffect(cat, master);
 
         master.displayClientMessage(Component.translatable("message.mycat.patted_cat", cat.getDisplayName()), true);
         cat.displayClientMessage(Component.translatable("message.mycat.patted_by_master", master.getDisplayName()), true);
+        return true;
+    }
+
+    /**
+     * Master hugs the catgirl (requires close proximity, triggers PAL hug keyframe animation on both players!).
+     */
+    public static boolean performHug(ServerPlayer master, ServerPlayer cat) {
+        CatgirlData catData = getData(cat);
+        if (!catData.catgirl() || !catData.isMaster(master.getUUID())) {
+            master.displayClientMessage(Component.translatable("message.mycat.not_your_catgirl", cat.getDisplayName()), false);
+            return false;
+        }
+        if (master.level() != cat.level() || master.distanceToSqr(cat) > HUG_MAX_DISTANCE * HUG_MAX_DISTANCE) {
+            master.displayClientMessage(Component.translatable("message.mycat.too_far_to_hug", cat.getDisplayName()), false);
+            return false;
+        }
+
+        setDataAndSync(cat, catData.withHugTicks(HUG_DURATION_TICKS));
+        CatgirlData masterData = getData(master);
+        setDataAndSync(master, masterData.withHugTicks(HUG_DURATION_TICKS));
+
+        ModNetwork.broadcastHugEffect(cat, master);
+
+        master.displayClientMessage(Component.translatable("message.mycat.hugged_cat", cat.getDisplayName()), true);
+        cat.displayClientMessage(Component.translatable("message.mycat.hugged_by_master", master.getDisplayName()), true);
         return true;
     }
 
@@ -311,17 +417,17 @@ public final class CatgirlManager {
     }
 
     /**
-     * Called every server tick for each player to maintain movement lock and tick down headpat animations.
+     * Called every server tick for each player to maintain movement lock/sitting and tick down animations.
      */
     public static void tickServerPlayer(ServerPlayer player) {
         CatgirlData data = getData(player);
-        boolean dirty = false;
+        boolean syncNow = false;
         CatgirlData updated = data;
 
-        // 1. Movement lock enforcement
-        if (data.catgirl() && data.frozen()) {
+        // 1. Movement lock / sitting anchor enforcement
+        if (data.isMovementLocked()) {
             updateFreezeAttributes(player, true);
-            Vec3 anchor = FREEZE_ANCHORS.computeIfAbsent(player.getUUID(), id -> player.position());
+            Vec3 anchor = LOCK_ANCHORS.computeIfAbsent(player.getUUID(), id -> player.position());
             Vec3 pos = player.position();
             double horizDistSq = (pos.x - anchor.x) * (pos.x - anchor.x) + (pos.z - anchor.z) * (pos.z - anchor.z);
             double dy = pos.y - anchor.y;
@@ -333,11 +439,11 @@ public final class CatgirlManager {
                 player.connection.teleport(anchor.x, anchor.y, anchor.z, player.getYRot(), player.getXRot());
             }
         } else {
-            FREEZE_ANCHORS.remove(player.getUUID());
+            LOCK_ANCHORS.remove(player.getUUID());
             updateFreezeAttributes(player, false);
         }
 
-        // 2. Tick down headpat receiving animation (on catgirl)
+        // 2. Tick down headpat receiving timer (on catgirl)
         if (updated.headpatTicks() > 0) {
             int next = updated.headpatTicks() - 1;
             updated = updated.withHeadpatTicks(next);
@@ -353,34 +459,51 @@ public final class CatgirlManager {
                 );
             }
             if (next == 0) {
-                dirty = true;
+                syncNow = true;
             }
         }
 
-        // 3. Tick down patting hand animation (on master)
+        // 3. Tick down patting hand timer (on master)
         if (updated.pattingTicks() > 0) {
             int next = updated.pattingTicks() - 1;
             updated = updated.withPattingTicks(next);
-            if (next == 24 || next == 12) {
-                player.swing(InteractionHand.MAIN_HAND, true);
+            if (next == 0) {
+                syncNow = true;
+            }
+        }
+
+        // 4. Tick down hug timer (on both master and catgirl)
+        if (updated.hugTicks() > 0) {
+            int next = updated.hugTicks() - 1;
+            updated = updated.withHugTicks(next);
+            if (next % 12 == 0 && next > 0 && updated.catgirl()) {
+                player.level().sendParticles(
+                        ParticleTypes.HEART,
+                        player.getX(),
+                        player.getY() + 1.3,
+                        player.getZ(),
+                        3,
+                        0.4, 0.3, 0.4,
+                        0.02
+                );
             }
             if (next == 0) {
-                dirty = true;
+                syncNow = true;
             }
         }
 
         if (updated != data) {
             player.setData(ModAttachments.CATGIRL_DATA, updated);
-            if (dirty) {
+            if (syncNow) {
                 ModNetwork.syncPlayerToTrackingAndSelf(player);
             }
         }
     }
 
-    public static void updateFreezeAttributes(ServerPlayer player, boolean frozen) {
+    public static void updateFreezeAttributes(ServerPlayer player, boolean locked) {
         AttributeInstance moveSpeed = player.getAttribute(Attributes.MOVEMENT_SPEED);
         if (moveSpeed != null) {
-            if (frozen) {
+            if (locked) {
                 if (!moveSpeed.hasModifier(FREEZE_SPEED_MODIFIER_ID)) {
                     moveSpeed.addTransientModifier(new AttributeModifier(
                             FREEZE_SPEED_MODIFIER_ID,
@@ -395,7 +518,7 @@ public final class CatgirlManager {
 
         AttributeInstance jumpStrength = player.getAttribute(Attributes.JUMP_STRENGTH);
         if (jumpStrength != null) {
-            if (frozen) {
+            if (locked) {
                 if (!jumpStrength.hasModifier(FREEZE_JUMP_MODIFIER_ID)) {
                     jumpStrength.addTransientModifier(new AttributeModifier(
                             FREEZE_JUMP_MODIFIER_ID,
@@ -410,6 +533,6 @@ public final class CatgirlManager {
     }
 
     public static void clearPlayerCache(UUID uuid) {
-        FREEZE_ANCHORS.remove(uuid);
+        LOCK_ANCHORS.remove(uuid);
     }
 }

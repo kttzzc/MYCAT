@@ -1,6 +1,8 @@
 package com.mycat.mycat.client.model;
 
 import com.mycat.mycat.MyCatMod;
+import com.mycat.mycat.client.animation.KeyframeTrack;
+import com.mycat.mycat.logic.CatgirlManager;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelPart;
@@ -15,11 +17,33 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 
 /**
- * 3D Cat Ears model attached to the player's head, with idle ear twitch and happy headpat flatten/bob animations.
+ * Soft, rounded 3D Cat Ears attached to the player's head,
+ * using multi-tiered rounded voxel geometry and keyframe-driven ear animations.
  */
 public class CatEarsModel extends Model<CatRenderParams> {
     public static final ModelLayerLocation LAYER_LOCATION =
             new ModelLayerLocation(Identifier.fromNamespaceAndPath(MyCatMod.MODID, "cat_ears"), "main");
+
+    // Keyframe curve for happy ear-flatten & rhythmic bounce during headpat
+    private static final KeyframeTrack HEADPAT_EAR_TRACK = new KeyframeTrack(
+            KeyframeTrack.kf(0.00F, 0.00F, 0.00F, 0.00F),
+            KeyframeTrack.kf(0.15F, -0.26F, 0.00F, 0.52F),
+            KeyframeTrack.kf(0.30F, -0.14F, 0.00F, 0.34F),
+            KeyframeTrack.kf(0.45F, -0.28F, 0.00F, 0.56F),
+            KeyframeTrack.kf(0.60F, -0.14F, 0.00F, 0.34F),
+            KeyframeTrack.kf(0.75F, -0.26F, 0.00F, 0.52F),
+            KeyframeTrack.kf(0.88F, -0.12F, 0.00F, 0.24F),
+            KeyframeTrack.kf(1.00F, 0.00F, 0.00F, 0.00F)
+    );
+
+    // Keyframe curve for cozy ear droop during a hug
+    private static final KeyframeTrack HUG_EAR_TRACK = new KeyframeTrack(
+            KeyframeTrack.kf(0.00F, 0.00F, 0.00F, 0.00F),
+            KeyframeTrack.kf(0.22F, -0.22F, 0.00F, 0.44F),
+            KeyframeTrack.kf(0.55F, -0.26F, 0.00F, 0.50F),
+            KeyframeTrack.kf(0.82F, -0.18F, 0.00F, 0.36F),
+            KeyframeTrack.kf(1.00F, 0.00F, 0.00F, 0.00F)
+    );
 
     private final ModelPart leftEar;
     private final ModelPart rightEar;
@@ -34,30 +58,40 @@ public class CatEarsModel extends Model<CatRenderParams> {
         MeshDefinition mesh = new MeshDefinition();
         PartDefinition root = mesh.getRoot();
 
+        // Rounded, fluffy cat ear silhouette (4 soft stepped tiers instead of a sharp spike)
+        CubeListBuilder leftEarCubes = CubeListBuilder.create()
+                // Wide plush base
+                .texOffs(0, 0).addBox(-1.8F, -1.8F, -0.9F, 3.6F, 2.0F, 1.8F, CubeDeformation.NONE)
+                // Soft rounded middle
+                .texOffs(0, 0).addBox(-1.4F, -2.9F, -0.75F, 2.8F, 1.3F, 1.5F, CubeDeformation.NONE)
+                // Gentle rounded crown (not pointy!)
+                .texOffs(10, 0).addBox(-0.9F, -3.5F, -0.6F, 1.8F, 0.75F, 1.2F, CubeDeformation.NONE)
+                // Side fluff cushion for extra softness
+                .texOffs(0, 0).addBox(-2.0F, -1.4F, -0.7F, 4.0F, 1.2F, 1.4F, CubeDeformation.NONE)
+                // Soft rounded inner pink ear
+                .texOffs(0, 6).addBox(-1.1F, -2.5F, -1.0F, 2.2F, 1.9F, 0.4F, CubeDeformation.NONE)
+                .texOffs(0, 6).addBox(-0.7F, -3.0F, -0.95F, 1.4F, 0.6F, 0.35F, CubeDeformation.NONE);
+
+        CubeListBuilder rightEarCubes = CubeListBuilder.create()
+                .texOffs(0, 0).mirror().addBox(-1.8F, -1.8F, -0.9F, 3.6F, 2.0F, 1.8F, CubeDeformation.NONE)
+                .texOffs(0, 0).mirror().addBox(-1.4F, -2.9F, -0.75F, 2.8F, 1.3F, 1.5F, CubeDeformation.NONE)
+                .texOffs(10, 0).mirror().addBox(-0.9F, -3.5F, -0.6F, 1.8F, 0.75F, 1.2F, CubeDeformation.NONE)
+                .texOffs(0, 0).mirror().addBox(-2.0F, -1.4F, -0.7F, 4.0F, 1.2F, 1.4F, CubeDeformation.NONE)
+                .texOffs(0, 6).mirror().addBox(-1.1F, -2.5F, -1.0F, 2.2F, 1.9F, 0.4F, CubeDeformation.NONE)
+                .texOffs(0, 6).mirror().addBox(-0.7F, -3.0F, -0.95F, 1.4F, 0.6F, 0.35F, CubeDeformation.NONE);
+
         // Left ear (player's left = +X)
-        PartDefinition leftEar = root.addOrReplaceChild(
+        root.addOrReplaceChild(
                 "left_ear",
-                CubeListBuilder.create()
-                        // Outer fur base
-                        .texOffs(0, 0).addBox(-1.5F, -3.5F, -1.0F, 3.0F, 3.5F, 2.0F, CubeDeformation.NONE)
-                        // Outer fur tip
-                        .texOffs(10, 0).addBox(-1.0F, -5.0F, -0.5F, 2.0F, 1.5F, 1.5F, CubeDeformation.NONE)
-                        // Inner pink ear
-                        .texOffs(0, 6).addBox(-1.0F, -3.0F, -1.15F, 2.0F, 2.5F, 0.5F, CubeDeformation.NONE),
-                PartPose.offsetAndRotation(2.7F, -7.8F, -0.5F, 0.08F, -0.15F, 0.22F)
+                leftEarCubes,
+                PartPose.offsetAndRotation(2.65F, -7.6F, -0.4F, 0.06F, -0.14F, 0.24F)
         );
 
         // Right ear (player's right = -X)
-        PartDefinition rightEar = root.addOrReplaceChild(
+        root.addOrReplaceChild(
                 "right_ear",
-                CubeListBuilder.create()
-                        // Outer fur base
-                        .texOffs(0, 0).mirror().addBox(-1.5F, -3.5F, -1.0F, 3.0F, 3.5F, 2.0F, CubeDeformation.NONE)
-                        // Outer fur tip
-                        .texOffs(10, 0).mirror().addBox(-1.0F, -5.0F, -0.5F, 2.0F, 1.5F, 1.5F, CubeDeformation.NONE)
-                        // Inner pink ear
-                        .texOffs(0, 6).mirror().addBox(-1.0F, -3.0F, -1.15F, 2.0F, 2.5F, 0.5F, CubeDeformation.NONE),
-                PartPose.offsetAndRotation(-2.7F, -7.8F, -0.5F, 0.08F, 0.15F, -0.22F)
+                rightEarCubes,
+                PartPose.offsetAndRotation(-2.65F, -7.6F, -0.4F, 0.06F, 0.14F, -0.24F)
         );
 
         return LayerDefinition.create(mesh, 64, 64);
@@ -68,32 +102,34 @@ public class CatEarsModel extends Model<CatRenderParams> {
         super.setupAnim(state);
         float age = state.ageInTicks();
 
-        // Base poses
-        float leftZ = 0.22F;
-        float rightZ = -0.22F;
-        float earX = 0.08F;
+        float leftZ = 0.24F;
+        float rightZ = -0.24F;
+        float earX = 0.06F;
 
         if (state.isBeingHeadpatted()) {
-            // Happy headpat animation: ears gently flatten outward and bob rhythmically with each pat!
-            float patWave = Mth.sin(age * 0.55F);
-            float flatten = 0.42F + 0.14F * patWave;
-            leftZ = 0.22F + flatten;
-            rightZ = -0.22F - flatten;
-            earX = -0.22F + 0.08F * patWave;
+            float progress = 1.0F - ((float) state.headpatTicks() / (float) CatgirlManager.HEADPAT_DURATION_TICKS);
+            KeyframeTrack.Sample s = HEADPAT_EAR_TRACK.sample(progress);
+            leftZ += s.z();
+            rightZ -= s.z();
+            earX += s.x();
+        } else if (state.isHugging()) {
+            float progress = 1.0F - ((float) state.hugTicks() / (float) CatgirlManager.HUG_DURATION_TICKS);
+            KeyframeTrack.Sample s = HUG_EAR_TRACK.sample(progress);
+            leftZ += s.z();
+            rightZ -= s.z();
+            earX += s.x();
         } else if (state.frozen()) {
-            // Slightly droopy ears when frozen by master
-            leftZ = 0.45F;
-            rightZ = -0.45F;
-            earX = -0.15F;
+            leftZ = 0.46F;
+            rightZ = -0.46F;
+            earX = -0.14F;
         } else {
-            // Subtle periodic cat-ear twitch every ~4 seconds
+            // Subtle cute ear twitch every ~4 seconds
             float cycle = age % 85.0F;
             if (cycle < 8.0F) {
-                float twitch = Mth.sin(cycle * (Mth.PI / 4.0F)) * 0.18F;
+                float twitch = Mth.sin(cycle * (Mth.PI / 4.0F)) * 0.16F;
                 leftZ += twitch;
             }
-            // Gentle bounce while running
-            float bounce = Mth.cos(state.walkAnimationPos() * 0.6662F) * 0.08F * state.walkAnimationSpeed();
+            float bounce = Mth.cos(state.walkAnimationPos() * 0.6662F) * 0.07F * state.walkAnimationSpeed();
             earX += bounce;
         }
 

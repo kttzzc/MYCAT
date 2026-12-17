@@ -50,6 +50,28 @@ public final class MyCatCommands {
                                     ServerPlayer cat = EntityArgument.getPlayer(ctx, "catgirl");
                                     return CatgirlManager.setFrozen(master, cat, false) ? 1 : 0;
                                 })))
+                .then(Commands.literal("sit")
+                        .executes(ctx -> {
+                            ServerPlayer cat = ctx.getSource().getPlayerOrException();
+                            return CatgirlManager.setSelfSitting(cat, true) ? 1 : 0;
+                        })
+                        .then(Commands.argument("catgirl", EntityArgument.player())
+                                .executes(ctx -> {
+                                    ServerPlayer master = ctx.getSource().getPlayerOrException();
+                                    ServerPlayer cat = EntityArgument.getPlayer(ctx, "catgirl");
+                                    return CatgirlManager.setSittingByMaster(master, cat, true) ? 1 : 0;
+                                })))
+                .then(Commands.literal("stand")
+                        .executes(ctx -> {
+                            ServerPlayer cat = ctx.getSource().getPlayerOrException();
+                            return CatgirlManager.setSelfSitting(cat, false) ? 1 : 0;
+                        })
+                        .then(Commands.argument("catgirl", EntityArgument.player())
+                                .executes(ctx -> {
+                                    ServerPlayer master = ctx.getSource().getPlayerOrException();
+                                    ServerPlayer cat = EntityArgument.getPlayer(ctx, "catgirl");
+                                    return CatgirlManager.setSittingByMaster(master, cat, false) ? 1 : 0;
+                                })))
                 .then(Commands.literal("summon")
                         .then(Commands.argument("catgirl", EntityArgument.player())
                                 .executes(ctx -> {
@@ -69,7 +91,14 @@ public final class MyCatCommands {
                                 .executes(ctx -> {
                                     ServerPlayer master = ctx.getSource().getPlayerOrException();
                                     ServerPlayer cat = EntityArgument.getPlayer(ctx, "catgirl");
-                                    return CatgirlManager.performHeadpat(master, cat, true) ? 1 : 0;
+                                    return CatgirlManager.performHeadpat(master, cat) ? 1 : 0;
+                                })))
+                .then(Commands.literal("hug")
+                        .then(Commands.argument("catgirl", EntityArgument.player())
+                                .executes(ctx -> {
+                                    ServerPlayer master = ctx.getSource().getPlayerOrException();
+                                    ServerPlayer cat = EntityArgument.getPlayer(ctx, "catgirl");
+                                    return CatgirlManager.performHug(master, cat) ? 1 : 0;
                                 })))
                 .then(Commands.literal("color")
                         .then(Commands.argument("variant", StringArgumentType.word())
@@ -118,7 +147,8 @@ public final class MyCatCommands {
                                         ? Component.literal(data.masterName())
                                         : Component.translatable("message.mycat.status_no_master");
                                 Component frozenText = Component.translatable(
-                                        data.frozen() ? "message.mycat.status_frozen" : "message.mycat.status_free"
+                                        data.frozen() ? "message.mycat.status_frozen"
+                                                : (data.sitting() ? "message.mycat.status_sitting" : "message.mycat.status_free")
                                 );
                                 Component colorText = Component.translatable("mycat.color." + CatgirlData.variantName(data.colorVariant()));
                                 player.displayClientMessage(

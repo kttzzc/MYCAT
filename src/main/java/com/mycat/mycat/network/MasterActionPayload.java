@@ -19,6 +19,8 @@ public record MasterActionPayload(UUID targetCatUuid, int actionId) implements C
     public static final int ACTION_TP_TO_CAT = 2;
     public static final int ACTION_HEADPAT = 3;
     public static final int ACTION_UNBIND = 4;
+    public static final int ACTION_HUG = 5;
+    public static final int ACTION_TOGGLE_SIT = 6;
 
     public static final Type<MasterActionPayload> TYPE =
             new Type<>(Identifier.fromNamespaceAndPath(MyCatMod.MODID, "master_action"));

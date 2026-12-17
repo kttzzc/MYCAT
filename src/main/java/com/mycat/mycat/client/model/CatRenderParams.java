@@ -9,9 +9,15 @@ public record CatRenderParams(
         float walkAnimationSpeed,
         boolean crouching,
         boolean frozen,
-        int headpatTicks
+        boolean sitting,
+        int headpatTicks,
+        int hugTicks
 ) {
     public boolean isBeingHeadpatted() {
         return headpatTicks > 0;
+    }
+
+    public boolean isHugging() {
+        return hugTicks > 0;
     }
 }

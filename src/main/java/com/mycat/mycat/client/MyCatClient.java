@@ -2,6 +2,7 @@ package com.mycat.mycat.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mycat.mycat.MyCatMod;
+import com.mycat.mycat.client.animation.PalAnimationBridge;
 import com.mycat.mycat.client.model.CatEarsModel;
 import com.mycat.mycat.client.model.CatTailModel;
 import com.mycat.mycat.client.render.CatEarsTailLayer;
@@ -15,6 +16,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
@@ -34,6 +36,11 @@ public class MyCatClient {
             GLFW.GLFW_KEY_K,
             MYCAT_KEY_CATEGORY
     ));
+
+    @SubscribeEvent
+    public static void onClientSetup(FMLClientSetupEvent event) {
+        event.enqueueWork(PalAnimationBridge::registerFactory);
+    }
 
     @SubscribeEvent
     public static void registerLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions event) {

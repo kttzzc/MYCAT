@@ -16,7 +16,7 @@ import net.minecraft.util.Mth;
 
 /**
  * 3-segment articulated 3D Cat Tail attached to the player's lower back (body),
- * with dynamic sinusoidal swaying that speeds up when moving or being headpatted.
+ * with dynamic swaying for walking, sitting, hugging, and headpatting.
  */
 public class CatTailModel extends Model<CatRenderParams> {
     public static final ModelLayerLocation LAYER_LOCATION =
@@ -37,7 +37,6 @@ public class CatTailModel extends Model<CatRenderParams> {
         MeshDefinition mesh = new MeshDefinition();
         PartDefinition root = mesh.getRoot();
 
-        // Attached to lower back of player torso (body Y=10.5, Z=+2.0)
         PartDefinition tailBase = root.addOrReplaceChild(
                 "tail_base",
                 CubeListBuilder.create()
@@ -71,14 +70,22 @@ public class CatTailModel extends Model<CatRenderParams> {
         float wagFreq;
         float wagAmp;
         float basePitch;
+        float midPitch = 0.35F;
+        float tipPitch = 0.42F;
 
-        if (state.isBeingHeadpatted()) {
-            // Excited happy tail wagging when being headpatted!
+        if (state.isBeingHeadpatted() || state.isHugging()) {
+            // Excited happy tail wagging!
             wagFreq = 0.42F;
-            wagAmp = 0.36F;
-            basePitch = -0.15F;
+            wagAmp = 0.38F;
+            basePitch = state.sitting() ? 0.08F : -0.15F;
+        } else if (state.sitting()) {
+            // Tail rests horizontally and sweeps gracefully behind while sitting
+            wagFreq = 0.14F;
+            wagAmp = 0.24F;
+            basePitch = 0.05F;
+            midPitch = 0.10F;
+            tipPitch = 0.18F;
         } else if (state.frozen()) {
-            // Calm/lowered tail when frozen
             wagFreq = 0.06F;
             wagAmp = 0.06F;
             basePitch = -0.75F;
@@ -88,14 +95,13 @@ public class CatTailModel extends Model<CatRenderParams> {
             basePitch = state.crouching() ? -0.25F : -0.45F;
         }
 
-        // Propagate phase down the 3 tail segments for a fluid whip/S-curve motion
-        this.tailBase.xRot = basePitch + Mth.sin(age * 0.08F) * 0.06F;
+        this.tailBase.xRot = basePitch + Mth.sin(age * 0.08F) * 0.05F;
         this.tailBase.yRot = Mth.sin(age * wagFreq) * wagAmp;
 
-        this.tailMid.xRot = 0.35F + Mth.cos(age * 0.1F) * 0.05F;
+        this.tailMid.xRot = midPitch + Mth.cos(age * 0.1F) * 0.04F;
         this.tailMid.yRot = Mth.sin(age * wagFreq - 0.7F) * wagAmp * 1.15F;
 
-        this.tailTip.xRot = 0.42F;
+        this.tailTip.xRot = tipPitch;
         this.tailTip.yRot = Mth.sin(age * wagFreq - 1.4F) * wagAmp * 1.3F;
     }
 }
