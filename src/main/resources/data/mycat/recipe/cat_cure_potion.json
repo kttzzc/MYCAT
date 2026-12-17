@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:glass_bottle",
+    "minecraft:milk_bucket",
+    "minecraft:golden_apple"
+  ],
+  "result": {
+    "id": "mycat:cat_cure_potion",
+    "count": 1
+  }
+}

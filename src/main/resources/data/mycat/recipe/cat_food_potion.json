@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:glass_bottle",
+    "minecraft:cod",
+    "minecraft:salmon",
+    "minecraft:sugar"
+  ],
+  "result": {
+    "id": "mycat:cat_food_potion",
+    "count": 1
+  }
+}

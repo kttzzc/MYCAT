@@ -1,0 +1,415 @@
+package com.mycat.mycat.logic;
+
+import com.mycat.mycat.MyCatMod;
+import com.mycat.mycat.data.CatgirlData;
+import com.mycat.mycat.data.ModAttachments;
+import com.mycat.mycat.network.ModNetwork;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Relative;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Server-side manager for catgirl transformation, ownership, movement lock, teleportation, and headpat animations.
+ */
+public final class CatgirlManager {
+    public static final int HEADPAT_DURATION_TICKS = 36;
+    public static final double HEADPAT_MAX_DISTANCE = 6.0;
+
+    private static final Identifier FREEZE_SPEED_MODIFIER_ID =
+            Identifier.fromNamespaceAndPath(MyCatMod.MODID, "freeze_speed");
+    private static final Identifier FREEZE_JUMP_MODIFIER_ID =
+            Identifier.fromNamespaceAndPath(MyCatMod.MODID, "freeze_jump");
+
+    private static final Map<UUID, Vec3> FREEZE_ANCHORS = new ConcurrentHashMap<>();
+
+    private CatgirlManager() {}
+
+    public static CatgirlData getData(ServerPlayer player) {
+        return player.getData(ModAttachments.CATGIRL_DATA);
+    }
+
+    public static void setDataAndSync(ServerPlayer player, CatgirlData data) {
+        player.setData(ModAttachments.CATGIRL_DATA, data);
+        updateFreezeAttributes(player, data.catgirl() && data.frozen());
+        ModNetwork.syncPlayerToTrackingAndSelf(player);
+    }
+
+    /**
+     * Transform a player into a catgirl (after drinking Cat Food Potion).
+     */
+    public static void transformIntoCatgirl(ServerPlayer player) {
+        CatgirlData current = getData(player);
+        CatgirlData updated = current.withCatgirl(true);
+        setDataAndSync(player, updated);
+
+        ServerLevel level = player.level();
+        level.playSound(
+                null,
+                player.getX(), player.getY(), player.getZ(),
+                SoundEvents.CAT_AMBIENT,
+                SoundSource.PLAYERS,
+                1.0F,
+                1.2F
+        );
+        level.sendParticles(
+                ParticleTypes.HEART,
+                player.getX(), player.getY() + 1.2, player.getZ(),
+                18,
+                0.5, 0.6, 0.5,
+                0.05
+        );
+        player.displayClientMessage(Component.translatable("message.mycat.transformed"), false);
+    }
+
+    /**
+     * Revert a catgirl back to normal.
+     */
+    public static boolean cureCatgirl(ServerPlayer target, boolean bypassFreeze) {
+        CatgirlData current = getData(target);
+        if (!current.catgirl()) {
+            target.displayClientMessage(Component.translatable("message.mycat.not_catgirl_self"), false);
+            return false;
+        }
+        if (current.frozen() && !bypassFreeze) {
+            target.displayClientMessage(Component.translatable("message.mycat.cannot_cure_while_frozen"), false);
+            return false;
+        }
+        FREEZE_ANCHORS.remove(target.getUUID());
+        setDataAndSync(target, current.withCatgirl(false));
+        target.level().playSound(
+                null,
+                target.getX(), target.getY(), target.getZ(),
+                SoundEvents.GENERIC_DRINK.value(),
+                SoundSource.PLAYERS,
+                1.0F,
+                1.0F
+        );
+        target.displayClientMessage(Component.translatable("message.mycat.cured"), false);
+        return true;
+    }
+
+    /**
+     * Catgirl voluntarily binds to a master.
+     */
+    public static boolean bindVoluntary(ServerPlayer cat, ServerPlayer master) {
+        if (cat.getUUID().equals(master.getUUID())) {
+            cat.displayClientMessage(Component.translatable("message.mycat.cannot_bind_self"), false);
+            return false;
+        }
+        CatgirlData data = getData(cat);
+        if (!data.catgirl()) {
+            cat.displayClientMessage(Component.translatable("message.mycat.not_catgirl_self"), false);
+            return false;
+        }
+        if (data.frozen() && data.hasMaster() && !data.isMaster(master.getUUID())) {
+            cat.displayClientMessage(Component.translatable("message.mycat.cannot_change_master_frozen"), false);
+            return false;
+        }
+
+        FREEZE_ANCHORS.remove(cat.getUUID());
+        setDataAndSync(cat, data.withMaster(master.getUUID(), master.getScoreboardName()).withFrozen(false));
+
+        cat.level().playSound(null, cat.getX(), cat.getY(), cat.getZ(), SoundEvents.CAT_PURREOW, SoundSource.PLAYERS, 1.0F, 1.15F);
+        cat.level().sendParticles(ParticleTypes.HEART, cat.getX(), cat.getY() + 1.5, cat.getZ(), 12, 0.4, 0.4, 0.4, 0.02);
+
+        cat.displayClientMessage(Component.translatable("message.mycat.bound_to_master", master.getDisplayName()), false);
+        master.displayClientMessage(Component.translatable("message.mycat.new_catgirl", cat.getDisplayName()), false);
+        return true;
+    }
+
+    /**
+     * Master forcibly claims a catgirl.
+     */
+    public static boolean forceBind(ServerPlayer master, ServerPlayer cat) {
+        if (cat.getUUID().equals(master.getUUID())) {
+            master.displayClientMessage(Component.translatable("message.mycat.cannot_bind_self"), false);
+            return false;
+        }
+        CatgirlData data = getData(cat);
+        if (!data.catgirl()) {
+            master.displayClientMessage(Component.translatable("message.mycat.target_not_catgirl", cat.getDisplayName()), false);
+            return false;
+        }
+
+        FREEZE_ANCHORS.remove(cat.getUUID());
+        setDataAndSync(cat, data.withMaster(master.getUUID(), master.getScoreboardName()).withFrozen(false));
+
+        cat.level().playSound(null, cat.getX(), cat.getY(), cat.getZ(), SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.PLAYERS, 0.9F, 1.3F);
+        cat.level().playSound(null, cat.getX(), cat.getY(), cat.getZ(), SoundEvents.CAT_HISS, SoundSource.PLAYERS, 0.8F, 1.15F);
+        cat.level().sendParticles(ParticleTypes.ENCHANT, cat.getX(), cat.getY() + 1.2, cat.getZ(), 20, 0.5, 0.6, 0.5, 0.1);
+
+        master.displayClientMessage(Component.translatable("message.mycat.force_bound_master", cat.getDisplayName()), false);
+        cat.displayClientMessage(Component.translatable("message.mycat.force_bound_cat", master.getDisplayName()), false);
+        return true;
+    }
+
+    /**
+     * Master releases a bound catgirl.
+     */
+    public static boolean unbind(ServerPlayer master, ServerPlayer cat) {
+        CatgirlData data = getData(cat);
+        if (!data.catgirl() || !data.isMaster(master.getUUID())) {
+            master.displayClientMessage(Component.translatable("message.mycat.not_your_catgirl", cat.getDisplayName()), false);
+            return false;
+        }
+        FREEZE_ANCHORS.remove(cat.getUUID());
+        setDataAndSync(cat, data.withoutMaster());
+
+        master.displayClientMessage(Component.translatable("message.mycat.unbound_master", cat.getDisplayName()), false);
+        cat.displayClientMessage(Component.translatable("message.mycat.unbound_cat", master.getDisplayName()), false);
+        return true;
+    }
+
+    /**
+     * Master toggles movement lock on a bound catgirl.
+     */
+    public static boolean toggleFreeze(ServerPlayer master, ServerPlayer cat) {
+        CatgirlData data = getData(cat);
+        if (!data.catgirl() || !data.isMaster(master.getUUID())) {
+            master.displayClientMessage(Component.translatable("message.mycat.not_your_catgirl", cat.getDisplayName()), false);
+            return false;
+        }
+        return setFrozen(master, cat, !data.frozen());
+    }
+
+    public static boolean setFrozen(ServerPlayer master, ServerPlayer cat, boolean frozen) {
+        CatgirlData data = getData(cat);
+        if (!data.catgirl() || !data.isMaster(master.getUUID())) {
+            master.displayClientMessage(Component.translatable("message.mycat.not_your_catgirl", cat.getDisplayName()), false);
+            return false;
+        }
+        if (frozen) {
+            FREEZE_ANCHORS.put(cat.getUUID(), cat.position());
+        } else {
+            FREEZE_ANCHORS.remove(cat.getUUID());
+        }
+        setDataAndSync(cat, data.withFrozen(frozen));
+
+        if (frozen) {
+            master.displayClientMessage(Component.translatable("message.mycat.froze_cat", cat.getDisplayName()), false);
+            cat.displayClientMessage(Component.translatable("message.mycat.frozen_by_master", master.getDisplayName()), false);
+        } else {
+            master.displayClientMessage(Component.translatable("message.mycat.unfroze_cat", cat.getDisplayName()), false);
+            cat.displayClientMessage(Component.translatable("message.mycat.unfrozen_by_master", master.getDisplayName()), false);
+        }
+        return true;
+    }
+
+    /**
+     * Master summons catgirl to master's side (supports cross-dimension).
+     */
+    public static boolean summonCatToMaster(ServerPlayer master, ServerPlayer cat) {
+        CatgirlData data = getData(cat);
+        if (!data.catgirl() || !data.isMaster(master.getUUID())) {
+            master.displayClientMessage(Component.translatable("message.mycat.not_your_catgirl", cat.getDisplayName()), false);
+            return false;
+        }
+        ServerLevel targetLevel = master.level();
+        Vec3 look = master.getLookAngle();
+        double destX = master.getX() + look.x * 1.4;
+        double destY = master.getY();
+        double destZ = master.getZ() + look.z * 1.4;
+
+        cat.teleportTo(targetLevel, destX, destY, destZ, Set.of(), master.getYRot() + 180.0F, 0.0F, true);
+        if (data.frozen()) {
+            FREEZE_ANCHORS.put(cat.getUUID(), new Vec3(destX, destY, destZ));
+        }
+
+        targetLevel.playSound(null, destX, destY, destZ, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.8F, 1.3F);
+        targetLevel.sendParticles(ParticleTypes.PORTAL, destX, destY + 1.0, destZ, 24, 0.4, 0.8, 0.4, 0.1);
+
+        master.displayClientMessage(Component.translatable("message.mycat.summoned_cat", cat.getDisplayName()), false);
+        cat.displayClientMessage(Component.translatable("message.mycat.summoned_by_master", master.getDisplayName()), false);
+        return true;
+    }
+
+    /**
+     * Master teleports to catgirl's side (supports cross-dimension).
+     */
+    public static boolean teleportMasterToCat(ServerPlayer master, ServerPlayer cat) {
+        CatgirlData data = getData(cat);
+        if (!data.catgirl() || !data.isMaster(master.getUUID())) {
+            master.displayClientMessage(Component.translatable("message.mycat.not_your_catgirl", cat.getDisplayName()), false);
+            return false;
+        }
+        ServerLevel targetLevel = cat.level();
+        Vec3 look = cat.getLookAngle();
+        double destX = cat.getX() + look.x * 1.4;
+        double destY = cat.getY();
+        double destZ = cat.getZ() + look.z * 1.4;
+
+        master.teleportTo(targetLevel, destX, destY, destZ, Set.of(), cat.getYRot() + 180.0F, 0.0F, true);
+        targetLevel.playSound(null, destX, destY, destZ, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.8F, 1.15F);
+        targetLevel.sendParticles(ParticleTypes.PORTAL, destX, destY + 1.0, destZ, 24, 0.4, 0.8, 0.4, 0.1);
+
+        master.displayClientMessage(Component.translatable("message.mycat.teleported_to_cat", cat.getDisplayName()), false);
+        cat.displayClientMessage(Component.translatable("message.mycat.master_teleported_to_you", master.getDisplayName()), false);
+        return true;
+    }
+
+    /**
+     * Master pats the catgirl's head, triggering ear/tail/arm animations, purr sound, and heart particles.
+     */
+    public static boolean performHeadpat(ServerPlayer master, ServerPlayer cat, boolean checkDistance) {
+        CatgirlData catData = getData(cat);
+        if (!catData.catgirl() || !catData.isMaster(master.getUUID())) {
+            master.displayClientMessage(Component.translatable("message.mycat.not_your_catgirl", cat.getDisplayName()), false);
+            return false;
+        }
+        if (checkDistance) {
+            if (master.level() != cat.level() || master.distanceToSqr(cat) > HEADPAT_MAX_DISTANCE * HEADPAT_MAX_DISTANCE) {
+                master.displayClientMessage(Component.translatable("message.mycat.too_far_to_pat", cat.getDisplayName()), false);
+                return false;
+            }
+        }
+
+        // Start headpat animation timers on both catgirl and master
+        setDataAndSync(cat, catData.withHeadpatTicks(HEADPAT_DURATION_TICKS));
+
+        CatgirlData masterData = getData(master);
+        setDataAndSync(master, masterData.withPattingTicks(HEADPAT_DURATION_TICKS));
+
+        master.swing(InteractionHand.MAIN_HAND, true);
+        ModNetwork.broadcastHeadpatEffect(cat, master);
+
+        master.displayClientMessage(Component.translatable("message.mycat.patted_cat", cat.getDisplayName()), true);
+        cat.displayClientMessage(Component.translatable("message.mycat.patted_by_master", master.getDisplayName()), true);
+        return true;
+    }
+
+    /**
+     * Set catgirl ear/tail fur color variant.
+     */
+    public static boolean setColorVariant(ServerPlayer player, int variant) {
+        CatgirlData data = getData(player);
+        if (!data.catgirl()) {
+            player.displayClientMessage(Component.translatable("message.mycat.not_catgirl_self"), false);
+            return false;
+        }
+        int clamped = CatgirlData.clampVariant(variant);
+        setDataAndSync(player, data.withColorVariant(clamped));
+        player.displayClientMessage(
+                Component.translatable("message.mycat.color_changed", Component.translatable("mycat.color." + CatgirlData.variantName(clamped))),
+                false
+        );
+        return true;
+    }
+
+    /**
+     * Called every server tick for each player to maintain movement lock and tick down headpat animations.
+     */
+    public static void tickServerPlayer(ServerPlayer player) {
+        CatgirlData data = getData(player);
+        boolean dirty = false;
+        CatgirlData updated = data;
+
+        // 1. Movement lock enforcement
+        if (data.catgirl() && data.frozen()) {
+            updateFreezeAttributes(player, true);
+            Vec3 anchor = FREEZE_ANCHORS.computeIfAbsent(player.getUUID(), id -> player.position());
+            Vec3 pos = player.position();
+            double horizDistSq = (pos.x - anchor.x) * (pos.x - anchor.x) + (pos.z - anchor.z) * (pos.z - anchor.z);
+            double dy = pos.y - anchor.y;
+
+            player.setDeltaMovement(0.0, Math.min(0.0, player.getDeltaMovement().y), 0.0);
+            player.hurtMarked = true;
+
+            if (horizDistSq > 0.04 || dy > 0.25) {
+                player.connection.teleport(anchor.x, anchor.y, anchor.z, player.getYRot(), player.getXRot());
+            }
+        } else {
+            FREEZE_ANCHORS.remove(player.getUUID());
+            updateFreezeAttributes(player, false);
+        }
+
+        // 2. Tick down headpat receiving animation (on catgirl)
+        if (updated.headpatTicks() > 0) {
+            int next = updated.headpatTicks() - 1;
+            updated = updated.withHeadpatTicks(next);
+            if (next % 10 == 0 && next > 0) {
+                player.level().sendParticles(
+                        ParticleTypes.HEART,
+                        player.getX(),
+                        player.getY() + player.getBbHeight() + 0.25,
+                        player.getZ(),
+                        2,
+                        0.3, 0.2, 0.3,
+                        0.02
+                );
+            }
+            if (next == 0) {
+                dirty = true;
+            }
+        }
+
+        // 3. Tick down patting hand animation (on master)
+        if (updated.pattingTicks() > 0) {
+            int next = updated.pattingTicks() - 1;
+            updated = updated.withPattingTicks(next);
+            if (next == 24 || next == 12) {
+                player.swing(InteractionHand.MAIN_HAND, true);
+            }
+            if (next == 0) {
+                dirty = true;
+            }
+        }
+
+        if (updated != data) {
+            player.setData(ModAttachments.CATGIRL_DATA, updated);
+            if (dirty) {
+                ModNetwork.syncPlayerToTrackingAndSelf(player);
+            }
+        }
+    }
+
+    public static void updateFreezeAttributes(ServerPlayer player, boolean frozen) {
+        AttributeInstance moveSpeed = player.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (moveSpeed != null) {
+            if (frozen) {
+                if (!moveSpeed.hasModifier(FREEZE_SPEED_MODIFIER_ID)) {
+                    moveSpeed.addTransientModifier(new AttributeModifier(
+                            FREEZE_SPEED_MODIFIER_ID,
+                            -1.0,
+                            AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+                    ));
+                }
+            } else if (moveSpeed.hasModifier(FREEZE_SPEED_MODIFIER_ID)) {
+                moveSpeed.removeModifier(FREEZE_SPEED_MODIFIER_ID);
+            }
+        }
+
+        AttributeInstance jumpStrength = player.getAttribute(Attributes.JUMP_STRENGTH);
+        if (jumpStrength != null) {
+            if (frozen) {
+                if (!jumpStrength.hasModifier(FREEZE_JUMP_MODIFIER_ID)) {
+                    jumpStrength.addTransientModifier(new AttributeModifier(
+                            FREEZE_JUMP_MODIFIER_ID,
+                            -1.0,
+                            AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+                    ));
+                }
+            } else if (jumpStrength.hasModifier(FREEZE_JUMP_MODIFIER_ID)) {
+                jumpStrength.removeModifier(FREEZE_JUMP_MODIFIER_ID);
+            }
+        }
+    }
+
+    public static void clearPlayerCache(UUID uuid) {
+        FREEZE_ANCHORS.remove(uuid);
+    }
+}
