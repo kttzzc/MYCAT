@@ -1,5 +1,6 @@
 package com.mycat.mycat.network;
 
+import com.mycat.mycat.client.CinematicCameraController;
 import com.mycat.mycat.client.animation.PalAnimationBridge;
 import com.mycat.mycat.data.CatgirlData;
 import com.mycat.mycat.data.ModAttachments;
@@ -64,6 +65,7 @@ public final class ClientPacketHandlers {
         if (master != null) {
             PalAnimationBridge.playAnimation(master, PalAnimationBridge.ANIM_HEADPAT_MASTER);
         }
+        CinematicCameraController.startCutscene(CinematicCameraController.Mode.HEADPAT, master, cat);
     }
 
     public static void handleHugEffect(HugEffectPayload payload) {
@@ -90,6 +92,7 @@ public final class ClientPacketHandlers {
         if (master != null) {
             PalAnimationBridge.playAnimation(master, PalAnimationBridge.ANIM_HUG);
         }
+        CinematicCameraController.startCutscene(CinematicCameraController.Mode.HUG, master, cat);
     }
 
     private static void spawnHearts(ClientLevel level, Player player, int count, double yOffset) {

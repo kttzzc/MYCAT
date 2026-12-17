@@ -31,6 +31,8 @@ public final class CatgirlManager {
     public static final int HUG_DURATION_TICKS = 50;
     public static final double HEADPAT_MAX_DISTANCE = 3.5;
     public static final double HUG_MAX_DISTANCE = 3.5;
+    /** Damage multiplier when a catgirl attacks her own master (25% damage resistance). */
+    public static final float CAT_ATTACK_MASTER_DAMAGE_MULTIPLIER = 0.75F;
 
     private static final Identifier FREEZE_SPEED_MODIFIER_ID =
             Identifier.fromNamespaceAndPath(MyCatMod.MODID, "freeze_speed");
@@ -362,9 +364,14 @@ public final class CatgirlManager {
             return false;
         }
 
+        alignPlayersForCg(master, cat, 1.05);
+
         setDataAndSync(cat, catData.withHeadpatTicks(HEADPAT_DURATION_TICKS));
         CatgirlData masterData = getData(master);
         setDataAndSync(master, masterData.withPattingTicks(HEADPAT_DURATION_TICKS));
+
+        LOCK_ANCHORS.put(cat.getUUID(), cat.position());
+        LOCK_ANCHORS.put(master.getUUID(), master.position());
 
         ModNetwork.broadcastHeadpatEffect(cat, master);
 
@@ -374,7 +381,7 @@ public final class CatgirlManager {
     }
 
     /**
-     * Master hugs the catgirl (requires close proximity, triggers PAL hug keyframe animation on both players!).
+     * Master hugs the catgirl (requires close proximity, triggers PAL hug keyframe animation & CG camera on both players!).
      */
     public static boolean performHug(ServerPlayer master, ServerPlayer cat) {
         CatgirlData catData = getData(cat);
@@ -387,15 +394,50 @@ public final class CatgirlManager {
             return false;
         }
 
+        alignPlayersForCg(master, cat, 0.78);
+
         setDataAndSync(cat, catData.withHugTicks(HUG_DURATION_TICKS));
         CatgirlData masterData = getData(master);
         setDataAndSync(master, masterData.withHugTicks(HUG_DURATION_TICKS));
+
+        LOCK_ANCHORS.put(cat.getUUID(), cat.position());
+        LOCK_ANCHORS.put(master.getUUID(), master.position());
 
         ModNetwork.broadcastHugEffect(cat, master);
 
         master.displayClientMessage(Component.translatable("message.mycat.hugged_cat", cat.getDisplayName()), true);
         cat.displayClientMessage(Component.translatable("message.mycat.hugged_by_master", master.getDisplayName()), true);
         return true;
+    }
+
+    /**
+     * Smoothly aligns master and catgirl face-to-face at the ideal distance for the CG cutscene.
+     */
+    private static void alignPlayersForCg(ServerPlayer master, ServerPlayer cat, double targetDistance) {
+        double dx = cat.getX() - master.getX();
+        double dz = cat.getZ() - master.getZ();
+        double horizDist = Math.sqrt(dx * dx + dz * dz);
+
+        double dirX;
+        double dirZ;
+        if (horizDist < 0.05) {
+            Vec3 look = master.getLookAngle();
+            double len = Math.sqrt(look.x * look.x + look.z * look.z);
+            dirX = len > 0.01 ? look.x / len : 0.0;
+            dirZ = len > 0.01 ? look.z / len : 1.0;
+        } else {
+            dirX = dx / horizDist;
+            dirZ = dz / horizDist;
+        }
+
+        float masterYaw = (float) (Math.toDegrees(Math.atan2(dirZ, dirX)) - 90.0);
+        float catYaw = masterYaw + 180.0F;
+
+        double catX = master.getX() + dirX * targetDistance;
+        double catZ = master.getZ() + dirZ * targetDistance;
+
+        master.connection.teleport(master.getX(), master.getY(), master.getZ(), masterYaw, 6.0F);
+        cat.connection.teleport(catX, cat.getY(), catZ, catYaw, -4.0F);
     }
 
     /**
@@ -424,8 +466,9 @@ public final class CatgirlManager {
         boolean syncNow = false;
         CatgirlData updated = data;
 
-        // 1. Movement lock / sitting anchor enforcement
-        if (data.isMovementLocked()) {
+        // 1. Movement lock / sitting / active CG cutscene anchor enforcement
+        boolean inCutscene = data.headpatTicks() > 0 || data.pattingTicks() > 0 || data.hugTicks() > 0;
+        if (data.isMovementLocked() || inCutscene) {
             updateFreezeAttributes(player, true);
             Vec3 anchor = LOCK_ANCHORS.computeIfAbsent(player.getUUID(), id -> player.position());
             Vec3 pos = player.position();

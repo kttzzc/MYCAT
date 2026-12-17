@@ -11,6 +11,7 @@ import net.minecraft.world.InteractionResult;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -68,6 +69,22 @@ public final class ModServerEvents {
     public static void onPlayerTick(PlayerTickEvent.Post event) {
         if (event.getEntity() instanceof ServerPlayer serverPlayer) {
             CatgirlManager.tickServerPlayer(serverPlayer);
+        }
+    }
+
+    /**
+     * Grants the master mild damage resistance (25% reduction) when attacked by their own catgirl.
+     */
+    @SubscribeEvent
+    public static void onLivingDamagePre(LivingDamageEvent.Pre event) {
+        if (!(event.getEntity() instanceof ServerPlayer victim)) {
+            return;
+        }
+        if (event.getSource().getEntity() instanceof ServerPlayer attacker) {
+            CatgirlData attackerData = CatgirlManager.getData(attacker);
+            if (attackerData.catgirl() && attackerData.isMaster(victim.getUUID())) {
+                event.setNewDamage(event.getNewDamage() * CatgirlManager.CAT_ATTACK_MASTER_DAMAGE_MULTIPLIER);
+            }
         }
     }
 

@@ -20,6 +20,8 @@ import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.common.util.Lazy;
 import org.lwjgl.glfw.GLFW;
 
@@ -66,12 +68,28 @@ public class MyCatClient {
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
+        CinematicCameraController.tickClient();
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.screen != null) {
+        if (mc.player == null || mc.screen != null || CinematicCameraController.isActive()) {
             return;
         }
         while (OPEN_CONTROL_GUI_KEY.get().consumeClick()) {
             ClientScreenOpener.openMasterControlScreen();
         }
+    }
+
+    @SubscribeEvent
+    public static void onComputeCameraAngles(ViewportEvent.ComputeCameraAngles event) {
+        CinematicCameraController.onComputeCameraAngles(event);
+    }
+
+    @SubscribeEvent
+    public static void onComputeFov(ViewportEvent.ComputeFov event) {
+        CinematicCameraController.onComputeFov(event);
+    }
+
+    @SubscribeEvent
+    public static void onRenderGuiPost(RenderGuiEvent.Post event) {
+        CinematicCameraController.onRenderGuiPost(event);
     }
 }
