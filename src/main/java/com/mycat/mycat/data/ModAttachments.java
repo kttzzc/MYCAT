@@ -15,7 +15,7 @@ public class ModAttachments {
     public static final Supplier<AttachmentType<CatgirlData>> CATGIRL_DATA = ATTACHMENT_TYPES.register(
             "catgirl_data",
             () -> AttachmentType.builder(() -> CatgirlData.DEFAULT)
-                    .serialize(CatgirlData.CODEC)
+                    .serialize(CatgirlData.MAP_CODEC)
                     .copyOnDeath()
                     .build()
     );

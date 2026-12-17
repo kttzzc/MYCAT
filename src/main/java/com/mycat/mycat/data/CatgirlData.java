@@ -1,6 +1,7 @@
 package com.mycat.mycat.data;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.FriendlyByteBuf;
@@ -39,7 +40,7 @@ public record CatgirlData(
             0
     );
 
-    public static final Codec<CatgirlData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+    public static final MapCodec<CatgirlData> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             Codec.BOOL.optionalFieldOf("catgirl", false).forGetter(CatgirlData::catgirl),
             UUIDUtil.CODEC.optionalFieldOf("master_uuid").forGetter(CatgirlData::masterUuid),
             Codec.STRING.optionalFieldOf("master_name", "").forGetter(CatgirlData::masterName),
